@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jerk_planner 소스 설명 매뉴얼 — 위상공간 기반 최소시간 운동계획</title>
+<script>window.MathJax={tex:{inlineMath:[['\\(','\\)']]},svg:{fontCache:'global'}};</script>
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<style>
+:root{--ink:#1d2430;--mute:#5b6575;--line:#dfe3ea;--bg:#fbfbfc;--card:#fff;--acc:#1f4e79;--acc2:#b0284f;--code:#f4f6f9}
+@media (prefers-color-scheme:dark){:root{--ink:#e6e9ee;--mute:#a3acba;--line:#323a46;--bg:#14181e;--card:#1b2028;--acc:#7fb0e0;--acc2:#ef7a98;--code:#212833}
+ img.fig{background:#fff;border-radius:6px}}
+*{box-sizing:border-box}
+body{margin:0;font:15.5px/1.7 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1240px;margin:0 auto}
+nav{position:sticky;top:0;height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13.5px}
+nav b{display:block;margin-bottom:10px;color:var(--acc)}
+nav a{display:block;color:var(--mute);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+nav a.sub{padding-left:14px;font-size:12.8px}
+main{padding:32px 48px 80px;min-width:0}
+h1{font-size:28px;line-height:1.3;margin:0 0 6px}
+h2{font-size:21px;margin:52px 0 12px;padding-top:12px;border-top:2px solid var(--line);color:var(--acc)}
+h3{font-size:17px;margin:30px 0 8px}
+p,li{max-width:78ch}
+.lead{color:var(--mute);font-size:16px}
+code{font-family:"D2Coding","Consolas",monospace;background:var(--code);padding:1px 5px;border-radius:4px;font-size:.92em}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow:auto;font:13px/1.55 "D2Coding","Consolas",monospace}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;margin:12px 0 18px;font-size:14px;width:100%}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+th{background:var(--code)}
+td.num{text-align:right;font-variant-numeric:tabular-nums;font-family:"Consolas",monospace}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0}
+.note{border-left:4px solid var(--acc);background:var(--card);padding:10px 16px;margin:16px 0;border-radius:0 8px 8px 0}
+.warn{border-left-color:var(--acc2)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+figure{margin:14px 0}
+figure img.fig{width:100%;border:1px solid var(--line);border-radius:6px}
+figcaption{font-size:13px;color:var(--mute);margin-top:4px}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid var(--line);color:var(--mute)}
+.pass{color:#2e7d32;font-weight:600}
+svg text{font-family:"Malgun Gothic",sans-serif}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}.grid2{grid-template-columns:1fr}}
+@media print{nav{display:none}.wrap{display:block}main{padding:0}h2{break-before:page}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+<b>jerk_planner 매뉴얼</b>
+<a href="#overview">1. 개요</a>
+<a href="#paper">2. 논문 분석</a>
+<a class="sub" href="#paper-problem">2.1 문제 정의</a>
+<a class="sub" href="#paper-surface">2.2 착륙면</a>
+<a class="sub" href="#paper-algo">2.3 Step 1~5</a>
+<a href="#orig">3. 원본 프로그램 분석</a>
+<a href="#install">4. 설치·실행</a>
+<a href="#modules">5. 모듈별 소스 설명</a>
+<a class="sub" href="#m-kin">5.1 kinematics</a>
+<a class="sub" href="#m-ls">5.2 landing_surface</a>
+<a class="sub" href="#m-rt">5.3 realtime_planner</a>
+<a class="sub" href="#m-an">5.4 analytic</a>
+<a class="sub" href="#m-lp">5.5 lp_planner</a>
+<a href="#api">6. API 요약</a>
+<a href="#verify">7. 검증 결과</a>
+<a href="#figs">8. 그림 재현</a>
+<a href="#notes">9. 식 해석 노트</a>
+<a href="#limits">10. 한계와 주의사항</a>
+</nav>
+<main>
+
+<h1>jerk_planner 소스 설명 매뉴얼</h1>
+<p class="lead">K.C. Koh, H.S. Aum, H.S. Cho, “A Minimum-time Motion Planning Method based on Phase Space Analysis”, IEEE CCA 1999, pp. 273–278 — 논문 알고리즘의 파이썬 구현과 일반화 종단상태 확장</p>
+<p><span class="tag">Python ≥ 3.10</span> <span class="tag">numpy · scipy · matplotlib</span> <span class="tag">버전 1.0.0</span></p>
+
+<!-- ============================================================ -->
+<h2 id="overview">1. 개요</h2>
+<p>입력 자료는 세 가지였습니다.</p>
+<table>
+<tr><th>자료</th><th>내용</th><th>분석 결과</th></tr>
+<tr><td><code>고경철논문.pdf</code></td><td>1999 IEEE CCA 원 논문 (6쪽)</td><td>3장의 <b>실시간 착륙면 저크 결정 알고리즘</b>(Step 1~5, Fig. 3)이 핵심</td></tr>
+<tr><td><code>Triple_Integrator_Source_v4.zip</code></td><td>파이썬 연구 프로토타입 13개 파일</td><td>LP 수치해, 해석적 7구간 해, 논문 HTML/그림 생성기로 구성. <b>논문의 실시간 피드백 알고리즘 자체는 구현되어 있지 않음</b></td></tr>
+<tr><td><code>Generalized_…_EN.html</code></td><td>일반화 확장 원고(영문)</td><td>zip 코드가 생성한 결과물. 표의 수치(T=9.5, 7.398662 …)를 검증 기준으로 사용</td></tr>
+</table>
+<p>따라서 이번 작업은 (1) 논문의 실시간 알고리즘을 식 하나하나 복원해 파이썬으로 새로 구현하고, (2) zip 의 일반화 해석해·LP 해를 같은 패키지로 정리해 통합하고, (3) 모든 결과를 독립적으로 교차검증하는 것입니다.</p>
+<pre><code>jerk_planner_py/
+├── jerk_planner/
+│   ├── __init__.py           공개 API
+│   ├── kinematics.py         정확 적분·한계값·구간 유틸리티
+│   ├── landing_surface.py    논문 식 (11)–(13), (19)–(21) 착륙면
+│   ├── realtime_planner.py   논문 Step 1~5 실시간 저크 결정 (Fig. 3)
+│   ├── analytic.py           일반 종단상태 해석적 7구간 해   (zip: analytic_velocity_saturation.py)
+│   └── lp_planner.py         일반 종단상태 LP 수치 대비해   (zip: solver_general_terminal.py)
+├── examples/paper_figures.py 논문 Fig. 4~9 재현 + 일반화 예제 → examples/output/
+├── tests/run_tests.py        16개 검증 항목 (pytest 불필요)
+├── docs/manual.html          이 문서 (build_manual.py 가 그림을 내장해 생성)
+└── requirements.txt</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="paper">2. 논문 분석</h2>
+<h3 id="paper-problem">2.1 문제 정의</h3>
+<p>1자유도 관성계(삼중적분기)의 상태를 위상공간의 점 \(P_c=(v_c,a_c,p_c)\) 로 둡니다 (X=속도, Y=가속도, Z=위치).</p>
+<div class="card">
+\(\dot p_c=v_c,\quad \dot v_c=a_c,\quad \dot a_c=j_c\) &nbsp; (1)–(3)
+&nbsp;&nbsp;&nbsp; \(|v_c|\le v_m,\quad |a_c|\le a_m,\quad |j_c|\le j_m\) &nbsp; (4)–(6)
+</div>
+<p>목표 \(P_t=(0,0,p_t)\) (정지 목표)에 최소시간으로 도달하는 저크 \(j_c\) 를 찾는 문제입니다. 기존 오프라인 방법(Peters)은 영(0) 경계조건에서만 유효하고 6차 다항식을 풀어야 하므로, 외란 때문에 목표가 매 순간 갱신되는 실시간 시스템에 쓰기 어렵습니다. 논문은 <b>매 샘플마다 현재 상태만 보고 저크를 결정하는 피드백 형태</b>를 제안합니다.</p>
+
+<h3 id="paper-surface">2.2 착륙면(landing surface)</h3>
+<p>bang-bang 원리에 따라, 목표에 최소시간으로 닿는 마지막 경로는 저크를 최대값으로 두 번 바꿉니다. (v,a) 평면의 모든 점에서 그런 경로로 목표에 “착륙”하려면 위치가 얼마여야 하는지를 모은 곡면이 착륙면 \(p_s=\phi_s(v_s,a_s)\) 입니다.</p>
+<div class="card">
+<p><b>착륙 영역 (11)</b> &nbsp; \(j_m^*=j_m\,\mathrm{sgn}\!\left(v_s+\dfrac{a_s^2}{2j_m}\mathrm{sgn}(a_s)\right)\) — 양이면 경로가 \(-j_m\to+j_m\), 음이면 \(+j_m\to-j_m\).</p>
+<p><b>무포화 착륙면 (12)–(13)</b> &nbsp; \(\phi_s=p_t-\dfrac{a_s^3}{3j_m^{*2}}-\dfrac{v_sa_s}{j_m^*}+\dfrac{a_1^3}{j_m^{*2}},\quad a_1=-\left(v_sj_m^*+\dfrac{a_s^2}{2}\right)^{1/2}\mathrm{sgn}(j_m^*)\)</p>
+<p><b>가속도 포화 착륙면 (20)–(21)</b> &nbsp; \(\phi_s=p_t-\dfrac{a_s^3}{3j_m^{*2}}-\dfrac{v_sa_s}{j_m^*}-\dfrac{v_1^2}{2a_m^*}-\dfrac{a_m^*}{j_m^*}\left(v_1+\dfrac{3a_m^{*2}}{8j_m^*}\right),\quad v_1=v_s+\dfrac{a_s^2-a_m^2}{2j_m^*}\)</p>
+<p>여기서 \(a_m^*=a_m\,\mathrm{sgn}(j_m^*)\) 입니다 (PDF 스캔에서 별표가 흐려져 있어, 정확 적분과의 비교로 확정 — <a href="#notes">9장</a>).</p>
+</div>
+
+<h3 id="paper-algo">2.3 실시간 알고리즘 Step 1~5 (Fig. 3)</h3>
+<svg viewBox="0 0 860 250" width="100%" role="img" aria-label="Fig.3 소프트웨어 블록선도">
+ <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+ <g fill="none" stroke="currentColor" stroke-width="1.3" style="color:var(--mute)">
+  <rect x="20" y="95" width="150" height="62" rx="8"/><rect x="215" y="20" width="170" height="62" rx="8"/>
+  <rect x="215" y="160" width="170" height="62" rx="8"/><rect x="430" y="95" width="160" height="62" rx="8"/>
+  <rect x="640" y="20" width="200" height="62" rx="8"/><rect x="640" y="160" width="200" height="62" rx="8"/>
+  <path d="M170 126 H200 V51 H215" marker-end="url(#ar)"/><path d="M200 126 V191 H215" marker-end="url(#ar)"/>
+  <path d="M385 51 H410 V116 H430" marker-end="url(#ar)"/><path d="M385 191 H410 V136 H430" marker-end="url(#ar)"/>
+  <path d="M590 116 H615 V51 H640" marker-end="url(#ar)"/><path d="M740 82 V160" marker-end="url(#ar)"/>
+  <path d="M640 191 H600 V240 H95 V157" marker-end="url(#ar)"/>
+ </g>
+ <g font-size="13" text-anchor="middle" fill="currentColor" style="color:var(--ink)">
+  <text x="95" y="120">현재점 P_c^k</text><text x="95" y="140">(v, a, p) · 목표 p_t</text>
+  <text x="300" y="45">Step 1 착륙 영역</text><text x="300" y="65">j*_m  식 (11)</text>
+  <text x="300" y="185">Step 2 착륙면 선택</text><text x="300" y="205">φ_s  식 (12)(13) / (20)(21)</text>
+  <text x="510" y="120">Step 3 저크 결정</text><text x="510" y="140">Δp_s 식(14) → (15)/(22)</text>
+  <text x="740" y="45">Step 4 속도 제한</text><text x="740" y="65">식 (23)(24)</text>
+  <text x="740" y="185">Step 5 정확 적분</text><text x="740" y="205">식 (16)–(18) → P_c^(k+1)</text>
+  <text x="400" y="236" font-size="12" fill="currentColor">매 샘플 Δt 마다 반복 (목표가 바뀌어도 그대로 동작)</text>
+ </g>
+</svg>
+<table>
+<tr><th>단계</th><th>논문 식</th><th>내용</th><th>구현 위치</th></tr>
+<tr><td>Step 1</td><td>(11)</td><td>착륙 영역 판정 \(j_m^*\)</td><td><code>landing_surface.landing_domain_jerk</code></td></tr>
+<tr><td>Step 2</td><td>(12)(13), (19)–(21)</td><td>가속도 포화 여부로 착륙면 선택</td><td><code>landing_surface.landing_surface</code></td></tr>
+<tr><td>Step 3</td><td>(14)(15), (22)</td><td>\(\Delta p_s=\phi_s-p_c\), \(j=j_m\mathrm{sgn}(\Delta p_s)\) 또는 \(\mathrm{clamp}((a_m\mathrm{sgn}\Delta p_s-a_c)/\Delta t,\ j_m)\)</td><td><code>RealTimePlanner.decide</code></td></tr>
+<tr><td>Step 4</td><td>(23)(24)</td><td>\(|v_c|+a_c^2/2j_m\ge v_m\) 이면 \(j=\mathrm{clamp}(-|a_c|\mathrm{sgn}(\Delta p_s)/\Delta t,\ j_m)\)</td><td><code>RealTimePlanner.decide</code></td></tr>
+<tr><td>Step 5</td><td>(16)–(18)</td><td>정확 적분으로 다음 지령 계산</td><td><code>kinematics.propagate</code>, <code>RealTimePlanner.step</code></td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="orig">3. 원본 프로그램(zip) 분석</h2>
+<table>
+<tr><th>파일</th><th>역할</th><th>새 패키지에서의 처리</th></tr>
+<tr><td><code>solver_general_terminal.py</code></td><td>고정 T, 저크 N=100 구간 상수 → LP(HiGHS). T 증가탐색+이분법</td><td><code>lp_planner.py</code> 로 정리(알고리즘 동일, 함수 분리·주석)</td></tr>
+<tr><td><code>analytic_velocity_saturation.py</code></td><td>7구간 q1,0,−q1,0,q2,0,−q2 해석해, 닫힌식 변위 식(5)</td><td><code>analytic.py</code> 로 정리(동일 결과 검증)</td></tr>
+<tr><td><code>simulate_analytic_family.py</code></td><td>D/E/F 예제 그림</td><td><code>examples/paper_figures.py</code> 에 통합</td></tr>
+<tr><td><code>build_*.py</code>, <code>render_*.py</code>, <code>appendix_equations.py</code></td><td>논문 HTML/PDF·수식 이미지 생성기 (알고리즘 아님)</td><td>이식 대상 아님 — 원고 재생성이 필요하면 zip 원본을 그대로 사용</td></tr>
+<tr><td><code>simulation_results.json</code></td><td>LP 결과 캐시</td><td>검증 기준값으로만 참고</td></tr>
+</table>
+<div class="note warn"><b>발견 사항.</b> zip 의 README 도 “LP 분기는 완전한 닫힌형 착륙면 피드백 법칙이 아니다”라고 명시합니다. 즉 원 논문의 핵심인 <b>Step 1~5 실시간 피드백 계획기</b>는 어떤 파일에도 없었으며, 이번에 <code>landing_surface.py</code> + <code>realtime_planner.py</code> 로 새로 구현했습니다.</div>
+
+<!-- ============================================================ -->
+<h2 id="install">4. 설치 및 실행</h2>
+<pre><code>cd D:\저크연구\jerk_planner_py
+python -m pip install -r requirements.txt
+python tests\run_tests.py          # 16개 검증
+python examples\paper_figures.py   # 그림 → examples\output\
+python docs\build_manual.py        # 이 매뉴얼 재생성 (그림 내장)</code></pre>
+<h3>최소 사용 예</h3>
+<pre><code>from jerk_planner import Limits, RealTimePlanner, solve_seven_phase, solve_short_time
+
+lim = Limits(vmax=2.0, amax=0.8, jmax=0.8)
+
+# ① 논문 알고리즘: 매 샘플 저크 결정 (임베디드 루프에 그대로 이식 가능)
+planner = RealTimePlanner(lim, dt=1e-3)
+state = (0.0, 0.0, 0.0)                      # (p, v, a)
+for k in range(10000):
+    state, d = planner.step(state, target_p=10.0)   # d.jerk, d.delta_p, ...
+
+# ② 폐루프 시뮬레이션 (이동 목표도 가능)
+r = planner.simulate((0, 0, 0), lambda t: 5.0 if t &lt; 4.2 else 7.0)
+print(r["arrival_time"], r["final_state"])
+
+# ③ 일반 종단상태 (v_f, a_f ≠ 0): 해석적 7구간 → 없으면 LP
+z = solve_seven_phase((0, .5, .2), (12, 1, -.15), lim) or solve_short_time((0, .5, .2), (5, 1, -.15), lim)</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="modules">5. 모듈별 소스 설명</h2>
+
+<h3 id="m-kin">5.1 <code>kinematics.py</code> — 정확 적분</h3>
+<p>저크가 일정한 구간에서는 적분이 오차 없이 닫힌식으로 됩니다. 패키지의 모든 모듈은 이 함수 하나로 상태를 전파하므로, 수치 적분 오차가 끼어들 여지가 없습니다.</p>
+<pre><code>def propagate(state, jerk, dt):          # 논문 식 (16)-(18)
+    p, v, a = state
+    return (p + v*dt + a*dt*dt/2 + jerk*dt**3/6,
+            v + a*dt + jerk*dt*dt/2,
+            a + jerk*dt)</code></pre>
+<table>
+<tr><th>이름</th><th>설명</th></tr>
+<tr><td><code>Limits(vmax, amax, jmax)</code></td><td>한계값 묶음 (양수 검사)</td></tr>
+<tr><td><code>Segment(jerk, duration)</code></td><td>일정 저크 구간</td></tr>
+<tr><td><code>sgn(x)</code>, <code>clamp(x, b)</code></td><td>부호 함수, 논문의 clam(a,b)</td></tr>
+<tr><td><code>segment_peaks(state, segs)</code></td><td>연속시간 최대 |v|, |a|. 구간 내부 a=0 지점(τ=−a/j)의 속도 극값까지 검사</td></tr>
+<tr><td><code>sample_segments(init, segs, n_each)</code></td><td>그래프용 시계열 샘플링</td></tr>
+</table>
+
+<h3 id="m-ls">5.2 <code>landing_surface.py</code> — 착륙면</h3>
+<table>
+<tr><th>함수</th><th>논문 식</th><th>설명</th></tr>
+<tr><td><code>landing_domain_jerk(v, a, jm)</code></td><td>(11)</td><td>\(j_m^*\). 경계(=0)는 양의 영역으로 처리</td></tr>
+<tr><td><code>switching_acceleration(v, a, js)</code></td><td>(13)</td><td>착륙 곡선으로 갈아타는 가속도 \(a_1\)</td></tr>
+<tr><td><code>is_acceleration_saturated(v, a, js, am)</code></td><td>(19)</td><td>\(a_1^2=v j^*+a^2/2>a_m^2\) 이면 포화</td></tr>
+<tr><td><code>phi_unsaturated(v, a, pt, js)</code></td><td>(12)</td><td>무포화 착륙면</td></tr>
+<tr><td><code>phi_saturated(v, a, pt, js, am)</code></td><td>(20)(21)</td><td>가속도 포화 착륙면</td></tr>
+<tr><td><code>riding_jerk(v, a, js, sat, am)</code></td><td>—</td><td>점이 면 위(Δp=0)에 있을 때 면을 따라가는 저크 (구현 보완, 5.3 참고)</td></tr>
+<tr><td><code>landing_surface(v, a, pt, lim)</code></td><td>Step 1–2</td><td>(φ, j*, saturated) 반환</td></tr>
+</table>
+<p>식 (12)와 (20)은 <code>tests/run_tests.py</code> 에서 무작위 2,000점에 대해 “정의대로 bang-bang 경로를 정확 적분한 결과”와 비교되며, 최대 오차가 \(10^{-15}\) 수준입니다.</p>
+
+<h3 id="m-rt">5.3 <code>realtime_planner.py</code> — 실시간 저크 결정</h3>
+<p><code>RealTimePlanner(limits, dt=1e-3, accel_guard=True, switch_refine=True, surface_eps=1e-12)</code></p>
+<p><code>decide(state, target_p)</code> 의 처리 순서:</p>
+<ol>
+<li>Step 1–2: <code>landing_surface()</code> 로 φ, j*, 포화여부 계산</li>
+<li>식 (14): \(\Delta p=\phi-p\)</li>
+<li>Step 3: \(|\Delta p|\le\) <code>surface_eps</code> 이면 <code>riding_jerk</code>, 아니면 식 (15) (무포화) 또는 식 (22) (포화)</li>
+<li>Step 4: 속도 곡선 \(|v|+a^2/2j_m\ge v_m\) 이고 계획기가 같은 방향으로 더 가속하려 할 때만 식 (24)</li>
+<li>가속도 가드: 다음 샘플에서 \(|a|\le a_m\) 이 되도록 저크 제한</li>
+<li>(<code>switch_refine</code>) 속도 곡선·착륙면을 이번 샘플 안에 넘게 되면, 정확히 닿는 저크를 이분법으로 계산</li>
+</ol>
+<p><code>step()</code> 은 결정 + 식 (16)–(18) 적분, <code>simulate()</code> 는 폐루프 반복과 기록(t, p, v, a, j, p_t, Δp, 포화/속도제한 플래그, 도착시간)을 담당합니다.</p>
+
+<h4>논문 규칙에 추가한 구현상 보완 3가지 (모두 옵션)</h4>
+<div class="note">
+<p><b>① sgn(0) 처리 — <code>riding_jerk</code></b>. 식 (15)는 Δp=0 일 때 저크가 정의되지 않습니다. 점이 이미 면 위에 있으면 “면을 구성하는 곡선의 저크”(양의 영역: 첫 곡선 −j*, 마지막 곡선 +j*, 포화 시 등가속 구간 0)를 사용합니다. 이것이 없으면 면 위에서 한 샘플 동안 반대 저크가 들어가 면에서 이탈합니다.</p>
+<p><b>② 샘플 사이 전환 보정 — <code>_refine</code></b> (equivalent control). 순수 bang-bang 은 면 통과를 최대 1샘플 늦게 감지합니다. 이때 생긴 위치 오차 δ 는 이후 −j*/+j* 흐름에서 <i>보존</i>되므로(착륙면은 해당 흐름에 대해 불변), 목표 근처에서 크기 ~\(4(\delta/2j_m)^{1/3}\) 의 추가 기동이 필요해집니다. δ≈6×10⁻⁴ m 이면 약 0.3 s 지연 — 아래 표의 “순수” 결과가 바로 이 현상입니다. 보정은 Δp 의 부호가 바뀌는 샘플에서 \([-j_m, j_m]\) 안의 저크를 이분법으로 찾아 \(\Delta p^{k+1}=0\) 이 되게 합니다. 저크 크기는 항상 \(j_m\) 이하입니다.</p>
+<p><b>③ 속도 곡선 보정 — <code>_velocity_refine</code></b>. 같은 원리로 속도 곡선을 넘어서는 샘플에서 정확히 닿는 저크를 써서 \(v_m\) 초과(0.0008 m/s)를 없앱니다.</p>
+<p><code>switch_refine=False</code> 로 두면 논문 규칙(①만 포함) 그대로 동작합니다.</p>
+</div>
+<table>
+<tr><th>경우 (\(v_m=2,a_m=j_m=0.8,\Delta t=1\)ms)</th><th>해석적 최소시간</th><th>순수 bang-bang</th><th>전환 보정(기본)</th></tr>
+{{PURE_TABLE}}
+</table>
+
+<h3 id="m-an">5.4 <code>analytic.py</code> — 일반 종단상태 해석적 7구간 해</h3>
+<p>종단 속도·가속도가 0이 아닌 목표 \((p_f,v_f,a_f)\) 로의 확장(zip 원고의 내용)입니다. 저크 패턴 \(q_1,0,-q_1,0,q_2,0,-q_2\) 로 (v₀,a₀)→(±V_m,0)→순항→(v_f,a_f) 를 구성합니다.</p>
+<div class="card">
+<p>\(\mathcal{D}_{\sigma,\epsilon}(v,a;w,c)=\dfrac{w^2-v^2}{2b}+\dfrac{v(b-a)^2+w(b-c)^2}{2bq}+\dfrac{c^4-a^4}{8bq^2}+\dfrac{a^3-c^3}{3q^2}-\dfrac{b(a^2-c^2)}{4q^2}\), &nbsp; \(b=\epsilon A_m,\ q=\sigma J_m\) &nbsp; (5)</p>
+<p>\(\tau_1=\dfrac{b-a}{q},\ \tau_3=\dfrac{b-c}{q},\ \tau_2=\dfrac{w-v-(2b^2-a^2-c^2)/2q}{b}\) (6) &nbsp;&nbsp; \(\tau_c=\dfrac{p_f-p_0-L-R}{u},\ u=\nu V_m\) (7)</p>
+</div>
+<table>
+<tr><th>함수</th><th>설명</th></tr>
+<tr><td><code>closed_displacement(v,a,w,c,b,q)</code></td><td>식 (5) — 시간변수가 소거된 전이 변위</td></tr>
+<tr><td><code>transition_modes(v0,a0,vf,af,A,J)</code></td><td>(v0,a0)→(vf,af) 의 허용 가능한 q,0,−q 전이 모두 생성 (비포화: 식 3의 ±√, 포화: ±A_m)</td></tr>
+<tr><td><code>solve_seven_phase(initial, target, lim)</code></td><td>부호 조합 (ν,σ₁,ε₁,σ₂,ε₂) 열거 → 시간·제약 검사 → 최단해. 각 후보마다 식 (5)와 정확 적분을 교차검증</td></tr>
+</table>
+
+<h3 id="m-lp">5.5 <code>lp_planner.py</code> — LP 수치 대비해</h3>
+<p>속도 포화 순항이 없는 일반 종단상태처럼 7구간 족으로 표현되지 않는 경우의 대비책입니다. 고정 T 에서 저크를 N개 구간 상수로 두면 절점 상태가 저크의 선형함수가 됩니다:</p>
+<div class="card">\(a_k=a_0+h\sum u_i,\quad v_k=v_0+a_0kh+h^2\sum(k-i-\tfrac{1}{2})u_i,\quad p_k=p_0+v_0kh+\tfrac{a_0}{2}(kh)^2+\tfrac{h^3}{6}\sum[(k-i)^3-(k-i-1)^3]u_i\)</div>
+<table>
+<tr><th>함수</th><th>설명</th></tr>
+<tr><td><code>node_matrices(T, n, initial)</code></td><td>위 식의 행렬과 자유운동 기준선</td></tr>
+<tr><td><code>solve_fixed_time(T, initial, target, lim, n)</code></td><td>종단 등식 + 절점 |v|,|a| 부등식 + |u|≤J_m, 목적함수 = 저크 총변동 최소</td></tr>
+<tr><td><code>solve_short_time(...)</code></td><td>T 를 0.2 s 간격 증가 → 처음 가능 구간 → 이분법 17회 → +2 ms 여유</td></tr>
+<tr><td><code>continuous_peaks(T, initial, jerks)</code></td><td>구간 내부 극값을 포함한 사후 제약 검증</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="api">6. API 요약</h2>
+<table>
+<tr><th>호출</th><th>반환</th></tr>
+<tr><td><code>RealTimePlanner.decide(state, target_p)</code></td><td><code>JerkDecision(jerk, delta_p, domain_jerk, acc_saturated, vel_limited)</code></td></tr>
+<tr><td><code>RealTimePlanner.step(state, target_p)</code></td><td><code>(next_state, JerkDecision)</code></td></tr>
+<tr><td><code>RealTimePlanner.simulate(initial, target, t_max=30, tol=1e-3, hold_after=0)</code></td><td>dict: t, p, v, a, j, pt, dp, sat, vlim 리스트 + arrival_time, final_state</td></tr>
+<tr><td><code>solve_seven_phase(initial, target, lim)</code></td><td>dict(time, segments, error, cruise_velocity, peak_v, peak_a) 또는 None</td></tr>
+<tr><td><code>solve_short_time(initial, target, lim, n=100)</code></td><td>dict(T, jerks, n, error, max_v, max_a, max_j)</td></tr>
+</table>
+<p>상태는 항상 <code>(p, v, a)</code> 튜플 순서입니다 (논문의 \((v,a,p)\) 표기와 순서가 다르니 주의).</p>
+
+<!-- ============================================================ -->
+<h2 id="verify">7. 검증 결과</h2>
+<p><code>python tests\run_tests.py</code> 출력 (16/16 통과):</p>
+<pre><code>{{TEST_OUTPUT}}</code></pre>
+<p>특히 “비영 초기상태” 항목은 서로 독립적으로 구현된 두 방법 — 논문의 <b>피드백 법칙</b>(realtime_planner)과 <b>해석적 7구간 해</b>(analytic) — 이 같은 최소시간을 1 ms 이내로 내는지 확인합니다.</p>
+
+<h3>일반화 종단상태 결과</h3>
+<table>
+<tr><th>경우</th><th>초기 (p,v,a)</th><th>목표 (p,v,a)</th><th>방법</th><th>T [s]</th><th>최대 종단오차</th></tr>
+{{GEN_TABLE}}
+</table>
+
+<!-- ============================================================ -->
+<h2 id="figs">8. 논문 그림 재현</h2>
+<p>조건: \(v_m=2\) m/s, \(a_m=0.8\) m/s², \(j_m=0.8\) m/s³, \(\Delta t=1\) ms (논문 4장과 동일).</p>
+<div class="grid2">
+<figure><img class="fig" src="{{IMG:fig4_caseA.png}}" alt="Fig4"><figcaption>Fig. 4 — Case A, p_f=1 m: 속도·가속도 모두 한계 미만</figcaption></figure>
+<figure><img class="fig" src="{{IMG:fig5_caseB.png}}" alt="Fig5"><figcaption>Fig. 5 — Case B, p_f=5 m: 가속도만 포화</figcaption></figure>
+<figure><img class="fig" src="{{IMG:fig6_caseC.png}}" alt="Fig6"><figcaption>Fig. 6 — Case C, p_f=10 m: 가속도·속도 모두 포화</figcaption></figure>
+<figure><img class="fig" src="{{IMG:fig9_moving_target.png}}" alt="Fig9"><figcaption>Fig. 9 — t=4.2 s 에 목표 5→7 m 변경</figcaption></figure>
+<figure><img class="fig" src="{{IMG:fig7_phase_plane.png}}" alt="Fig7"><figcaption>Fig. 7 — v–a 위상평면</figcaption></figure>
+<figure><img class="fig" src="{{IMG:fig8_landing_surface.png}}" alt="Fig8"><figcaption>Fig. 8 — 3-D 착륙면과 궤적 (z = p − p_t)</figcaption></figure>
+</div>
+<h3>일반화 예제</h3>
+<div class="grid2">
+<figure><img class="fig" src="{{IMG:analytic_E.png}}" alt="E"><figcaption>해석적 7구간 — Case E (비영 종단 속도·가속도)</figcaption></figure>
+<figure><img class="fig" src="{{IMG:analytic_F.png}}" alt="F"><figcaption>해석적 7구간 — Case F (초기 역방향 속도)</figcaption></figure>
+<figure><img class="fig" src="{{IMG:lp_B.png}}" alt="LPB"><figcaption>LP 대비해 — Case B</figcaption></figure>
+<figure><img class="fig" src="{{IMG:lp_C.png}}" alt="LPC"><figcaption>LP 대비해 — Case C</figcaption></figure>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="notes">9. 식 해석 노트 (PDF 스캔 판독)</h2>
+<table>
+<tr><th>항목</th><th>PDF 표기</th><th>구현에서의 해석과 근거</th></tr>
+<tr><td>식 (20) \(a_m^*\)</td><td>별표 판독 불명확</td><td>\(a_m^*=a_m\mathrm{sgn}(j_m^*)\). 이 해석일 때만 양·음 영역 모두에서 정확 적분과 일치 (오차 3.6×10⁻¹⁵)</td></tr>
+<tr><td>식 (19), Step 2 포화 조건</td><td>\(|v_c|\ge|a_c^2-2a_m^2|/2j_m\)</td><td>\(v\,\mathrm{sgn}(j^*)>(2a_m^2-a^2)/2j_m\) (⇔ \(|a_1|>a_m\)). 논문식의 절댓값은 영역 부호를 생략한 형태로 판단</td></tr>
+<tr><td>식 (24) 적용 조건</td><td>\(|v_c|+a_c^2/2j_m\ge v_m\) 이면 항상</td><td>그대로 적용하면 등속 순항(a=0)에서 j=0 으로 고정되어 감속을 시작하지 못함 → sgn(Δp)=sgn(v) 이고 a 가 v 와 같은 방향일 때만 적용</td></tr>
+<tr><td>식 (15) Δp=0</td><td>정의 없음</td><td>면을 따라가는 저크(<code>riding_jerk</code>) 사용</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="limits">10. 한계와 주의사항</h2>
+<ul>
+<li><b>실시간 계획기</b>는 논문과 같이 목표 속도·가속도가 0인 정지 목표 \((0,0,p_t)\) 용입니다. 초기 상태는 임의(비영)여도 됩니다.</li>
+<li><b>analytic</b> 은 열거한 7구간 족 안에서의 최단해이며 전역 최적성 증명은 아닙니다. 속도 포화 순항이 없는 경우는 해가 없을 수 있습니다(None 반환).</li>
+<li><b>lp_planner</b> 는 격자 기반의 짧은 가능해 추정이며, 절점 사이 속도 초과를 막기 위해 \(0.15\%\,V_m\) 의 보수 여유를 둡니다. 실시간 용도가 아닙니다.</li>
+<li>도착 판정은 <code>tol</code>(기본 1×10⁻³) 기준입니다. 이산 시간이므로 마지막 샘플에서 \(|a|\) 가 \(j_m\Delta t\) 정도 남을 수 있습니다.</li>
+<li>초기 상태가 이미 \(|v|>v_m\) 또는 \(|a|>a_m\) 이면 한계가 즉시 만족되지 않습니다(가속도는 가드가 최대 \(j_m\) 속도로 되돌림).</li>
+</ul>
+<p style="color:var(--mute);font-size:13px;margin-top:40px">생성: docs/build_manual.py · 원 논문: K.C. Koh, H.S. Aum, H.S. Cho, IEEE CCA 1999, pp. 273–278.</p>
+</main>
+</div>
+</body>
+</html>

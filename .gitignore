@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+examples/output/
+paper/fig/
+docs/manual.html
+.ipynb_checkpoints/
