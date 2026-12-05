@@ -1,0 +1,8 @@
+SymPy 1.14.0 ; assumptions q != 0, b != 0 where used
+PASS 3/8 coefficient: [0]
+PASS saturated formula (1999 Eqs 20-21): [0]
+PASS unsaturated formula (1999 Eqs 12-13): [0]
+PASS saturation boundary join: [0]
+PASS exact state transition semigroup: [0, 0, 0]
+PASS final arc exact terminal state: [0, 0, 0]
+6 identity groups passed. Lean execution: NOT RUN. Global convergence and minimum time: not formally certified.
