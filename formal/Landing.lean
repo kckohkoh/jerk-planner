@@ -1,7 +1,9 @@
 import Mathlib
 
 /- Algebraic certificate candidates for Koh, Aum & Cho (1999).
-   Lean kernel execution pending. This is not a proof of the entire controller. -/
+   Kernel-checked with Lean 4.19.0 / Mathlib v4.19.0 (see axioms_Landing.txt).
+   This is not a proof of the entire controller. -/
+noncomputable section
 namespace Landing
 def entry (v a q b : ℝ) : ℝ := v + (a^2-b^2)/(2*q)
 def dFirst (v a q b : ℝ) : ℝ :=
@@ -65,3 +67,4 @@ theorem final_arc (p a q : ℝ) (hq : q ≠ 0) :
 #print axioms step_comp
 #print axioms final_arc
 end Landing
+end

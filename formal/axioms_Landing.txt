@@ -1,0 +1,6 @@
+'Landing.coefficient' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Landing.saturated_identity' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Landing.basic_identity' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Landing.saturation_join' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Landing.step_comp' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Landing.final_arc' depends on axioms: [propext, Classical.choice, Quot.sound]
